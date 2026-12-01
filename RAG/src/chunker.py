@@ -4,10 +4,14 @@ from src.models import MinimalSource
 
 
 class Chunker:
+    """Splits corpus files into chunks."""
+
     def __init__(self, max_chunk_size: int = 2000):
+        """Initialize the chunker with a maximum chunk size."""
         self.max_chunk_size = max_chunk_size
 
     def index(self, data_dir: str = "data/raw"):
+        """List supported files in the data directory."""
         files = []
         data_path = Path(data_dir)
         for path in data_path.rglob("*"):
@@ -16,6 +20,7 @@ class Chunker:
         return files
 
     def chunk_text(self):
+        """Split text and Markdown files into chunks."""
         chunked_text = []
         files = self.index()
         for file in files:
@@ -59,6 +64,7 @@ class Chunker:
         return chunked_text
 
     def chunk_python(self):
+        """Split Python files into chunks."""
         chunked_code = []
         files = self.index()
         for file in files:
