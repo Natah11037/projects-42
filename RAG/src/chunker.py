@@ -63,6 +63,18 @@ class Chunker:
                     i = space + 1 if space != -1 else target_i
         return chunked_text
 
+    @staticmethod
+    def statement_children(node):
+        children = []
+        for child in ast.iter_child_nodes(node):
+            if isinstance(child, ast.stmt):
+                children.append(child)
+            else:
+                children.extend(Chunker.statement_children(child))
+
+        return sorted(children, key=lambda child: (
+            child.lineno, child.col_offset))
+
     def chunk_python(self):
         """Split Python files into chunks."""
         chunked_code = []
@@ -73,43 +85,59 @@ class Chunker:
                     code = f.read()
                 tree = ast.parse(code)
                 stack = []
-                cut_text_stack = []
-                cut_text_len = 0
                 len_glb = 0
-                i = 0
-                while i < len(tree.body):
-                    element = tree.body[i]
-                    stack.append(element)
-                    for text in stack:
-                        len_glb += len(str(text))
-                    if (len_glb > self.max_chunk_size) and (len(stack) == 1):
-                        for cut_text in text.body:
-                            cut_text_stack.append(cut_text)
-                            for stacked_cut_text in cut_text_stack:
-                                cut_text_len += len(str(stacked_cut_text))
-                                if (cut_text_len <= self.max_chunk_size) and (
-                                        len(cut_text_stack) == 1):
-                                    pass
-                                elif (cut_text_len > self.max_chunk_size) and (
-                                        len(cut_text_stack) > 1):
-                                    chunked_code.append(MinimalSource(
-                                        file_path=file.as_posix(),
-                                        first_character_index=(
-                                            cut_text.lineno - 1),
-                                        last_character_index=(
-                                            cut_text.end_lineno)
-                                    ))
-                                    cut_text_stack = []
-                                    cut_text_len = 0
 
-                    elif (len_glb > self.max_chunk_size) and (len(stack) > 1):
-                        stack.pop()
-                        chunked_code.append(MinimalSource(
-                            file_path=file.as_posix(),
-                            first_character_index=element.lineno - 1,
-                            last_character_index=element.end_lineno
-                        ))
+                def emit_stack():
+                    if not stack:
+                        return
+                    chunked_code.append(MinimalSource(
+                        file_path=file.as_posix(),
+                        first_character_index=stack[0].lineno - 1,
+                        last_character_index=stack[-1].end_lineno,
+                    ))
+
+                for element in tree.body:
+                    element_len = len(str(element))
+                    if element_len > self.max_chunk_size:
+                        emit_stack()
                         stack = []
                         len_glb = 0
-                    i += 1
+                        children = self.statement_children(element)
+                        for child in children:
+                            child_len = len(str(child))
+                            if child_len > self.max_chunk_size:
+                                emit_stack()
+                                stack = []
+                                len_glb = 0
+                                chunked_code.append(MinimalSource(
+                                    file_path=file.as_posix(),
+                                    first_character_index=child.lineno - 1,
+                                    last_character_index=child.end_lineno,
+                                ))
+                                continue
+                            if stack and len_glb + child_len > (
+                                    self.max_chunk_size):
+                                emit_stack()
+                                stack = []
+                                len_glb = 0
+                            stack.append(child)
+                            len_glb += child_len
+                        emit_stack()
+                        if not children:
+                            chunked_code.append(MinimalSource(
+                                file_path=file.as_posix(),
+                                first_character_index=element.lineno - 1,
+                                last_character_index=element.end_lineno,
+                            ))
+                        continue
+
+                    if stack and len_glb + element_len > self.max_chunk_size:
+                        emit_stack()
+                        stack = []
+                        len_glb = 0
+
+                    stack.append(element)
+                    len_glb += element_len
+
+                emit_stack()
         return chunked_code
