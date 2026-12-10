@@ -75,6 +75,16 @@ class Chunker:
         return sorted(children, key=lambda child: (
             child.lineno, child.col_offset))
 
+    @staticmethod
+    def __emit_stack(stack, chunked_code, file):
+        if not stack:
+            return
+        chunked_code.append(MinimalSource(
+            file_path=file.as_posix(),
+            first_character_index=stack[0].lineno - 1,
+            last_character_index=stack[-1].end_lineno,
+        ))
+
     def chunk_python(self):
         """Split Python files into chunks."""
         chunked_code = []
@@ -86,27 +96,17 @@ class Chunker:
                 tree = ast.parse(code)
                 stack = []
                 len_glb = 0
-
-                def emit_stack():
-                    if not stack:
-                        return
-                    chunked_code.append(MinimalSource(
-                        file_path=file.as_posix(),
-                        first_character_index=stack[0].lineno - 1,
-                        last_character_index=stack[-1].end_lineno,
-                    ))
-
                 for element in tree.body:
                     element_len = len(str(element))
                     if element_len > self.max_chunk_size:
-                        emit_stack()
+                        self.__emit_stack(stack, chunked_code, file)
                         stack = []
                         len_glb = 0
                         children = self.statement_children(element)
                         for child in children:
                             child_len = len(str(child))
                             if child_len > self.max_chunk_size:
-                                emit_stack()
+                                self.__emit_stack(stack, chunked_code, file)
                                 stack = []
                                 len_glb = 0
                                 chunked_code.append(MinimalSource(
@@ -117,12 +117,12 @@ class Chunker:
                                 continue
                             if stack and len_glb + child_len > (
                                     self.max_chunk_size):
-                                emit_stack()
+                                self.__emit_stack(stack, chunked_code, file)
                                 stack = []
                                 len_glb = 0
                             stack.append(child)
                             len_glb += child_len
-                        emit_stack()
+                        self.__emit_stack(stack, chunked_code, file)
                         if not children:
                             chunked_code.append(MinimalSource(
                                 file_path=file.as_posix(),
@@ -132,12 +132,12 @@ class Chunker:
                         continue
 
                     if stack and len_glb + element_len > self.max_chunk_size:
-                        emit_stack()
+                        self.__emit_stack(stack, chunked_code, file)
                         stack = []
                         len_glb = 0
 
                     stack.append(element)
                     len_glb += element_len
 
-                emit_stack()
+                self.__emit_stack(stack, chunked_code, file)
         return chunked_code
