@@ -1,7 +1,7 @@
 import fire
-from src.chunker import Chunker
+from src.rag_cli import RagCLI
 
 
 if __name__ == "__main__":
-    res = Chunker()
+    res = RagCLI()
     fire.Fire(res)
