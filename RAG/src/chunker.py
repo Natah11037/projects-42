@@ -62,13 +62,17 @@ class Chunker:
             child.lineno, child.col_offset))
 
     @staticmethod
-    def __emit_stack(stack, chunked_code, file):
+    def __emit_stack(stack, chunked_code, file, line_lengths):
         if not stack:
             return
+        first_character_index = sum(line_lengths[line_number]for line_number
+                                    in range(1, stack[0].lineno))
+        last_character_index = sum(line_lengths[line_number]for line_number
+                                   in range(1, stack[-1].end_lineno))
         chunked_code.append(MinimalSource(
             file_path=file.as_posix(),
-            first_character_index=stack[0].lineno - 1,
-            last_character_index=stack[-1].end_lineno,
+            first_character_index=first_character_index,
+            last_character_index=last_character_index,
         ))
 
     def chunk_python(file: str, max_chunk_size: int):
@@ -80,19 +84,27 @@ class Chunker:
         tree = ast.parse(code)
         stack = []
         len_glb = 0
+        lines = code.splitlines(keepends=True)
+        line_lengths = {
+            line_number: len(line)
+            for line_number, line in enumerate(lines, start=1)
+        }
         for element in tree.body:
-            element_len = len(str(element))
+            element_len = len(ast.get_source_segment(code, element))
             if element_len > max_chunk_size:
-                Chunker.__emit_stack(stack, chunked_code, file)
+                Chunker.__emit_stack(stack, chunked_code, file, line_lengths)
                 stack = []
                 len_glb = 0
                 children = Chunker.statement_children(element)
                 for child in children:
-                    child_len = len(str(child))
+                    child_len = len(ast.get_source_segment(code, child))
                     if child_len > max_chunk_size:
-                        Chunker.__emit_stack(stack, chunked_code, file)
+                        Chunker.__emit_stack(stack, chunked_code, file, line_lengths)
                         stack = []
                         len_glb = 0
+                        first_character_index = sum(line_lengths[i] for i
+                                                    in range(child.lineno - 1))
+                        print(first_character_index)
                         chunked_code.append(MinimalSource(
                             file_path=file.as_posix(),
                             first_character_index=child.lineno - 1,
@@ -103,12 +115,12 @@ class Chunker:
                         continue
                     if stack and len_glb + child_len > (
                             max_chunk_size):
-                        Chunker.__emit_stack(stack, chunked_code, file)
+                        Chunker.__emit_stack(stack, chunked_code, file, line_lengths)
                         stack = []
                         len_glb = 0
                     stack.append(child)
                     len_glb += child_len
-                Chunker.__emit_stack(stack, chunked_code, file)
+                Chunker.__emit_stack(stack, chunked_code, file, line_lengths)
                 if not children:
                     chunked_code.append(MinimalSource(
                         file_path=file.as_posix(),
@@ -120,12 +132,12 @@ class Chunker:
                 continue
 
             if stack and len_glb + element_len > max_chunk_size:
-                Chunker.__emit_stack(stack, chunked_code, file)
+                Chunker.__emit_stack(stack, chunked_code, file, line_lengths)
                 stack = []
                 len_glb = 0
 
             stack.append(element)
             len_glb += element_len
 
-        Chunker.__emit_stack(stack, chunked_code, file)
+        Chunker.__emit_stack(stack, chunked_code, file, line_lengths)
         return chunked_code, chunked_code_text
